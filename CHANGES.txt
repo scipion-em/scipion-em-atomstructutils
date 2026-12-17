@@ -17,3 +17,6 @@ v3.0.5, 17/12/2026:
     MANIFEST.in: remove reference to the non-existent protocols.conf and include the logo
     requirements.txt: add biopython and numpy
     README: update plugin name, install instructions and list of protocols
+    average_sub_unit: fix the trilinear interpolation (x and z weights were exchanged, wrong averaged map); use scipy map_coordinates
+    average_sub_unit: clip the bounding box to the volume, validate inputs, keep rms values after reloading the project
+    new offline tests for average_sub_unit and apply_sym; tests skip if xmipp3 is not available

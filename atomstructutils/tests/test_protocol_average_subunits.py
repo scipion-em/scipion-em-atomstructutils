@@ -24,15 +24,21 @@
 
 # protocol to test the operation on PDB files
 import os
+import unittest
 from atomstructutils.protocols import ProtAtomStrucOperate, ProtAverageSubunits
 from pyworkflow.tests import BaseTest, setupTestProject
 from pwem.protocols.protocol_import import ProtImportPdb
 from pwem.protocols.protocol_import.volumes import ProtImportVolumes
 import pwem.protocols as emprot
-from xmipp3.protocols import XmippProtExtractUnit
-from xmipp3.constants import (XMIPP_I222r)
+try:
+    from xmipp3.protocols import XmippProtExtractUnit
+    from xmipp3.constants import (XMIPP_I222r)
+    HAVE_XMIPP = True
+except ImportError:  # xmipp3 not installed or broken
+    HAVE_XMIPP = False
 
 
+@unittest.skipUnless(HAVE_XMIPP, "xmipp3 is needed to extract the unit cell")
 class TestImportBase(BaseTest):
 
     @classmethod
@@ -146,7 +152,12 @@ class TestImportBase(BaseTest):
         # import corresponding volume
         cls.unitcell = cls._importVolume(10768)
 
+@unittest.skipUnless(HAVE_XMIPP, "xmipp3 is needed to extract the unit cell")
 class TestAverageSubUnit(TestImportBase):
+    """Integration test: needs network access (PDB 6yba and EMDB 10768).
+    The numerical code is tested offline in
+    test_protocol_average_subunits_synthetic.py"""
+
 
     def testAverageSubUnitDifferentNumberChains(self):
         """Call protocol with two atomic structs with different
