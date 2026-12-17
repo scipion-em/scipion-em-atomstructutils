@@ -22,6 +22,10 @@
 # ***************************************************************************/
 
 # protocol to test the operation on PDB files
+import os
+import shutil
+import tempfile
+
 from atomstructutils.protocols import ProtAtomStrucConvertSymmetry
 from pyworkflow.tests import BaseTest, setupTestProject
 from pwem.protocols.protocol_import import ProtImportPdb
@@ -35,6 +39,13 @@ class TestImportBase(BaseTest):
     @classmethod
     def setUpClass(cls):
         setupTestProject(cls)
+        # Do not use /tmp directly: ChimeraX may run in a sandbox
+        # (flatpak) that cannot see the host /tmp.
+        cls.tmpDir = tempfile.mkdtemp(prefix='convert_sym_test_')
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmpDir, ignore_errors=True)
 
 class TestConvertSymmetry(TestImportBase):
 
@@ -46,8 +57,7 @@ class TestConvertSymmetry(TestImportBase):
         from Bio.PDB.Residue import Residue
         from Bio.PDB.Atom import Atom
         from Bio.PDB.mmcifio import MMCIFIO
-        import os
-        CIFFILENAME = "/tmp/out.cif"
+        CIFFILENAME = os.path.join(self.tmpDir, "out.cif")
 
         # create atom struct with ico simmety (i222r)
         icosahedron = Icosahedron(circumscribed_radius = 100,
@@ -83,7 +93,9 @@ class TestConvertSymmetry(TestImportBase):
     def _importStructurePDB(self, pdbFileName):
         args = {'inputPdbData': ProtImportPdb.IMPORT_FROM_FILES,
                 'pdbId': pdbFileName,
-                'pdbFile': pdbFileName
+                'pdbFile': pdbFileName,
+                # just copy the file: no conversion with ChimeraX
+                'skipChimera': True
                 }
         protImportPDB = self.newProtocol(ProtImportPdb, **args)
         protImportPDB.setObjLabel('import pdb\n %s' % pdbFileName)
