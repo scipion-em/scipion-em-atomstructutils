@@ -1,3 +1,44 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=61", "wheel"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "scipion-em-atomstructutils"
+dynamic = ["version", "dependencies"]
+description = "A Scipion plugin to manipulate atomic structure files (PDB/MMCIF)"
+authors = [
+    {name = "Roberto Marabini", email = "scipion@cnb.csic.es"},
+    {name = "Marta Martinez", email = "scipion@cnb.csic.es"}
+]
+requires-python = ">=3.8"
+readme = "README.rst"
+license = {text = "AGPL-3.0-or-later"}
+classifiers = [
+    #   3 - Alpha
+    #   4 - Beta
+    #   5 - Production/Stable
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+]
+keywords = ["scipion", "pdb", "mmcif", "atomic-structure", "scipion-3.0"]
+
+[project.urls]
+Homepage = "https://github.com/scipion-em/scipion-em-atomstructutils"
+Issues = "https://github.com/scipion-em/scipion-em-atomstructutils/issues"
+
+[tool.setuptools.dynamic]
+version = {attr = "atomstructutils.__version__"}
+dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.packages.find]
+include = ["atomstructutils*"]
+
+[tool.setuptools.package-data]
+"atomstructutils" = ["tool.png"]
+
+[project.entry-points."pyworkflow.plugin"]
+atomstructutils = "atomstructutils"
