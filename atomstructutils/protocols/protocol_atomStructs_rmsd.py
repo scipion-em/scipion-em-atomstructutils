@@ -25,6 +25,7 @@
 # **************************************************************************
 
 import os, shutil
+import json
 import numpy as np
 import itertools
 
@@ -42,13 +43,10 @@ class ProtRMSDAtomStructs(EMProtocol):
     their associated volume
     """
 
-    _label = 'RMSD validate map'
+    _label = 'RMSD atomic structures'
     _ATTRNAME = 'perResidueRMSD'
     _OUTNAME = 'outputAtomStructs'
     _possibleOutputs = {_OUTNAME: SetOfAtomStructs}
-
-    averageRMSDs = []
-    combinedResRMSDs = []
 
     def __init__(self, **kwargs):
         EMProtocol.__init__(self, **kwargs)
@@ -73,7 +71,10 @@ class ProtRMSDAtomStructs(EMProtocol):
                        help='Atoms to use in the RMSD calculation')
         group.addParam('weightbb', FloatParam, default=1.0,
                        label='Backbone weight: ', condition='considerAtoms==2',
-                       help='Set the resolution of the input volume.')
+                       help='Weight of the backbone atoms. The coordinates of '
+                            'the backbone atoms are multiplied by this '
+                            'weight and the coordinates of the other atoms '
+                            'by 1/weight.')
         group.addParam('hydrogen', BooleanParam, default=False,
                        label='Consider hydrogens: ',
                        help='Consider hydrogens into calculation')
@@ -85,57 +86,66 @@ class ProtRMSDAtomStructs(EMProtocol):
         convId = self._insertFunctionStep('convertInputStep', prerequisites=[])
 
         rmsdIds = []
-        for comboFn in itertools.combinations(self.getInputFileNames(), 2):
-            rmsdIds.append(self._insertFunctionStep('calculateRMSDStep', comboFn, prerequisites=[convId]))
+        for index, (fnA, fnB) in enumerate(
+                itertools.combinations(self.getInputFileNames(), 2)):
+            rmsdIds.append(self._insertFunctionStep('calculateRMSDStep',
+                                                    index, fnA, fnB,
+                                                    prerequisites=[convId]))
 
         self._insertFunctionStep('createOutputStep', prerequisites=rmsdIds)
 
     # --------------------------- STEPS functions ----------------------------
     def convertInputStep(self):
         for inFn in self.getInputFileNames():
-            if not inFn.endswith('.pdb'):
-                name, ext = os.path.splitext(inFn)
-                toPdb(os.path.abspath(inFn), self._getExtraPath(os.path.basename(inFn).replace(ext, '.pdb')))
+            outFn = self.getConvertedFile(inFn)
+            if os.path.splitext(inFn)[1].lower() in ('.pdb', '.ent'):
+                shutil.copy(inFn, outFn)
             else:
-                shutil.copy(inFn, self._getExtraPath(os.path.basename(inFn)))
+                toPdb(os.path.abspath(inFn), outFn)
 
-
-    def calculateRMSDStep(self, combo):
-        pdbFiles = self.getConvertedFile(combo[0]), self.getConvertedFile(combo[1])
+    def calculateRMSDStep(self, index, fnA, fnB):
+        """Compute the RMSD between two structures. The result is saved in
+        a file (one per pair) so it does not depend on the state of the
+        protocol object, steps may run in different processes."""
+        pdbFiles = self.getConvertedFile(fnA), self.getConvertedFile(fnB)
 
         if self.chains.get().strip() == '':
             chainlist = None
         else:
-            chainlist = self.chains.get().split(',')
-        P, Pres, self.Preslist = get_coordinates(pdbFiles[0], self.hydrogen.get(), chainlist, self.getRMSDAtoms(),
+            chainlist = [c.strip() for c in self.chains.get().split(',')]
+        P, Pres, Preslist = get_coordinates(pdbFiles[0], self.hydrogen.get(),
+                                            chainlist, self.getRMSDAtoms(),
                                             self.weightbb.get())
-        Q, Qres, Qreslist = get_coordinates(pdbFiles[1], self.hydrogen.get(), chainlist, self.getRMSDAtoms(),
+        Q, Qres, Qreslist = get_coordinates(pdbFiles[1], self.hydrogen.get(),
+                                            chainlist, self.getRMSDAtoms(),
                                             self.weightbb.get())
         # checking that files have same number of residues
-        if (len(Pres) != len(Qres)):
-            exit("Error: files [%s, %s] do not have same number of residues, %i vs. %i" % (
-            pdbFiles[0], pdbFiles[1], len(Pres), len(Qres)))
-        else:
-            self.numRes = len(Qres)
+        if len(Pres) != len(Qres):
+            raise ValueError(
+                "Files [%s, %s] do not have the same number of residues, "
+                "%i vs. %i" % (pdbFiles[0], pdbFiles[1], len(Pres), len(Qres)))
 
         # Calculate per-residue RMSD
-        per_res_rmsd = []
-        for i in range(len(Pres)):
-            res1 = np.asarray(Pres[i])
-            res2 = np.asarray(Qres[i])
-            per_res_rmsd.append(rmsd(res1, res2))
+        per_res_rmsd = [float(rmsd(np.asarray(res1), np.asarray(res2)))
+                        for res1, res2 in zip(Pres, Qres)]
 
         # Calculate overall RMSD
-        rmsdval = rmsd(P, Q)
-        self.averageRMSDs.append(rmsdval)
-        self.combinedResRMSDs.append(per_res_rmsd)
-        print("RMSD %s to %s: %.4f" % (os.path.basename(pdbFiles[0]), os.path.basename(pdbFiles[1]), rmsdval))
-    
+        rmsdval = float(rmsd(P, Q))
+        print("RMSD %s to %s: %.4f" % (os.path.basename(pdbFiles[0]),
+                                       os.path.basename(pdbFiles[1]),
+                                       rmsdval))
+        with open(self._getPairFileName(index), 'w') as f:
+            json.dump({'files': [fnA, fnB],
+                       'rmsd': rmsdval,
+                       'perResidueRMSD': per_res_rmsd,
+                       'residues': Preslist}, f)
+
     def createOutputStep(self):
         outStructFileBase = self._getPath('{}.cif')
-        overFinalRMSD = np.mean(self.averageRMSDs)
+        results = self._readPairResults()
+        overFinalRMSD = np.mean([r['rmsd'] for r in results])
         print("Overall RMSD:", overFinalRMSD)
-        rmsdAttrDic = self.getRMSDAttributeDic()
+        rmsdAttrDic = self.getRMSDAttributeDic(results)
 
         ASH = AtomicStructHandler()
         outSet = SetOfAtomStructs.create(self._getPath())
@@ -157,15 +167,23 @@ class ProtRMSDAtomStructs(EMProtocol):
     # --------------------------- INFO functions ------------------------------
     def _validate(self):
         errors = []
+        structs = self.inputStructureSet.get()
+        if structs is None:
+            return ["An input set of atomic structures is required."]
+        names = [os.path.basename(fn) for fn in self.getInputFileNames()]
+        if len(names) < 2:
+            errors.append("At least two atomic structures are needed to "
+                          "compute the RMSD.")
+        if len(set(names)) != len(names):
+            errors.append("Some atomic structures have the same file name "
+                          "(without directory), they must be different.")
         return errors
 
     def _summary(self):
-        summary = []
-        try:
-            summary.append('Overall RMSD: {:.4f}\n'.format(float(self.outputAtomStructs.overallRMSD)))
-        except:
-            summary = ["Overall RMSD not yet computed"]
-        return summary
+        outSet = getattr(self, self._OUTNAME, None)
+        if outSet is None or not hasattr(outSet, 'overallRMSD'):
+            return ["Overall RMSD not yet computed"]
+        return ['Overall RMSD: {:.4f}'.format(float(outSet.overallRMSD))]
 
     # --------------------------- UTILS functions ----------------------------
     def getInputFileNames(self):
@@ -174,14 +192,23 @@ class ProtRMSDAtomStructs(EMProtocol):
             fns.append(AS.getFileName())
         return fns
     
-    def getInputVolume(self):
-        return self.inputStructureSet.get().getFirstItem().getVolume()
-
     def getConvertedFile(self, inFile):
-        name, ext = os.path.splitext(os.path.basename(inFile))
-        for file in os.listdir(self._getExtraPath()):
-            if name in file:
-                return self._getExtraPath(file)
+        """pdb file, in the extra folder, that corresponds to inFile"""
+        name = os.path.splitext(os.path.basename(inFile))[0]
+        return self._getExtraPath(name + '.pdb')
+
+    def _getPairFileName(self, index):
+        return self._getExtraPath('rmsd_pair_%04d.json' % index)
+
+    def _readPairResults(self):
+        """results saved by calculateRMSDStep, ordered by pair"""
+        results = []
+        index = 0
+        while os.path.exists(self._getPairFileName(index)):
+            with open(self._getPairFileName(index)) as f:
+                results.append(json.load(f))
+            index += 1
+        return results
 
     def getRMSDAtoms(self):
         if self.considerAtoms.get() == 0:
@@ -191,23 +218,18 @@ class ProtRMSDAtomStructs(EMProtocol):
         else:
             return None
 
-    def getRMSDAttributeDic(self):
+    def getRMSDAttributeDic(self, results):
         '''Return a dictionary with {spec: value}
         "spec" should be a chimera specifier'''
-        combinedResAvgs = []
-        # get average per-residue RMSD
-        for i in range(self.numRes):
-            rmsdval = 0
-            for struct in self.combinedResRMSDs:
-                rmsdval += struct[i]
-            # this gives us mean RMSD for this residue
-            rmsdval /= len(self.combinedResRMSDs)
-            combinedResAvgs.append(rmsdval)
-
+        # mean over all the pairs of the per-residue RMSD
+        combinedResAvgs = np.mean([r['perResidueRMSD'] for r in results],
+                                  axis=0)
+        # residues of the first pair (all the structures have the same ones)
+        resList = results[0]['residues']
         attrDic = {}
-        for i in range(len(combinedResAvgs)):
-            resId = '{}:{}'.format(self.Preslist[i][4], self.Preslist[i][5:].strip())
-            attrDic[resId] = str(round(combinedResAvgs[i], 4))
+        for i, value in enumerate(combinedResAvgs):
+            resId = '{}:{}'.format(resList[i][4], resList[i][5:].strip())
+            attrDic[resId] = str(round(float(value), 4))
         return attrDic
 
 
@@ -273,8 +295,9 @@ def get_coordinates(filename, hydrogen, chain=None, backbone=None, weight=1.0):
                             resarray.append(presarray)
                         presarray = []
                         prevres = res
-                except:
-                    exit("Error parsing residue type for the following line: \n%s" % line)
+                except Exception:
+                    raise ValueError("Error parsing residue type for the "
+                                     "following line: \n%s" % line)
                 # Try to get the atomtype
                 try:
                     atom = tokens[-1][0]
@@ -286,8 +309,9 @@ def get_coordinates(filename, hydrogen, chain=None, backbone=None, weight=1.0):
                         if backbone is not None: continue
                         multiplier = 1.0 / weight
 
-                except:
-                    exit("Error parsing atomtype for the following line: \n%s" % line)
+                except Exception:
+                    raise ValueError("Error parsing atomtype for the "
+                                     "following line: \n%s" % line)
 
                 try:
                     x = line[30:38]
@@ -295,8 +319,9 @@ def get_coordinates(filename, hydrogen, chain=None, backbone=None, weight=1.0):
                     z = line[46:54]
                     V.append(np.asarray([x, y, z], dtype=float) * multiplier)
                     presarray.append(np.asarray([x, y, z], dtype=float) * multiplier)
-                except:
-                    exit("Error parsing input for the following line: \n%s" % line)
+                except Exception:
+                    raise ValueError("Error parsing input for the "
+                                     "following line: \n%s" % line)
         resarray.append(presarray)
 
     V = np.asarray(V)

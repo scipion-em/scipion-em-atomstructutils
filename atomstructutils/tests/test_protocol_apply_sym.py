@@ -305,6 +305,40 @@ class TestApplySymmetry(BaseTest):
                 [0., 0., k * rise])
             self._assertHasImage(coords, expected, "helical copy %d" % k)
 
+    def _validate(self, **kwargs):
+        args = {'pdbFileToBeRefined': self.pdb,
+                'symmetryGroup': SUPPORTED_SYMMETRIES.index(SYM_CYCLIC)}
+        args.update(kwargs)
+        prot = self.newProtocol(ProtAtomStructApplySymmetry, **args)
+        return prot._validate()
+
+    def testValidate(self):
+        self.assertEqual(self._validate(symmetryOrder=3), [])
+        self.assertTrue(self._validate(pdbFileToBeRefined=None),
+                        "null input not detected")
+        self.assertTrue(self._validate(symmetryOrder=0),
+                        "order 0 not detected")
+        helical = SUPPORTED_SYMMETRIES.index(SYM_HELICAL)
+        self.assertTrue(self._validate(symmetryGroup=helical,
+                                       helicalRepeats=-1),
+                        "negative helical repeats not detected")
+        self.assertTrue(self._validate(symmetryGroup=helical,
+                                       helicalRepeats=2, helicalRise=0.,
+                                       helicalAngle=0.),
+                        "helical rise = twist = 0 not detected")
+        self.assertEqual(self._validate(symmetryGroup=helical,
+                                        helicalRepeats=2, helicalRise=5.,
+                                        helicalAngle=0.), [])
+
+    def testSummary(self):
+        prot = self.newProtocol(ProtAtomStructApplySymmetry,
+                                pdbFileToBeRefined=self.pdb,
+                                symmetryGroup=SUPPORTED_SYMMETRIES.index(
+                                    SYM_CYCLIC),
+                                symmetryOrder=4)
+        self.launchProtocol(prot)
+        self.assertIn("4 copies", " ".join(prot._summary()))
+
     def testAllSymmetriesAreTested(self):
         """fail if a symmetry is added to the protocol without a test"""
         tested = {SYM_CYCLIC, SYM_DIHEDRAL_X, SYM_DIHEDRAL_Y,

@@ -20,3 +20,5 @@ v3.0.5, 17/12/2026:
     average_sub_unit: fix the trilinear interpolation (x and z weights were exchanged, wrong averaged map); use scipy map_coordinates
     average_sub_unit: clip the bounding box to the volume, validate inputs, keep rms values after reloading the project
     new offline tests for average_sub_unit and apply_sym; tests skip if xmipp3 is not available
+    rmsd: results of each pair are saved in files (rmsd_pair_*.json) instead of class variables, so the protocol works with MPI and after a restart; exit() replaced by exceptions; exact matching of the converted files; summary read from the output; validation (at least two structures with different names); label is now 'RMSD atomic structures'
+    apply_sym: validate the input (null structure, order, helical parameters), add summary and methods

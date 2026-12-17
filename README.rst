@@ -20,7 +20,7 @@ Current plugin protocols:
   The symmetry axes must go through the origin of coordinates.
 * **average_sub_unit**: averages the density of the subunits of a volume that are related by
   the given atomic structures (for example hexons in a unit cell).
-* **RMSD validate map**: computes the RMSD between all pairs of atomic structures in a set,
+* **RMSD atomic structures**: computes the RMSD between all pairs of atomic structures in a set,
   overall and per residue.
 
 ===================

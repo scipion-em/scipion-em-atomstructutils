@@ -21,6 +21,8 @@
 # *  e-mail address 'scipion@cnb.csic.es'
 # ***************************************************************************/
 
+import os
+
 from atomstructutils.protocols import ProtRMSDAtomStructs
 from pyworkflow.tests import BaseTest, setupTestProject, DataSet
 from pwem.protocols.protocol_import import ProtImportSetOfAtomStructs
@@ -57,3 +59,33 @@ class TestRMSD(TestImportBase):
         protRMSDAll = self.newProtocol(ProtRMSDAtomStructs, **args)
         protRMSDAll.setObjLabel('RMSD for all atoms')
         self.launchProtocol(protRMSDAll)
+
+        # three structures -> three pairs; this value was obtained with the
+        # first version of the protocol (1ake_start, 1ake_mut1, 1ake_mut2)
+        outSet = protRMSDAll.outputAtomStructs
+        self.assertEqual(outSet.getSize(), 3)
+        self.assertAlmostEqual(float(outSet.overallRMSD), 2.3266, places=3)
+        # the summary is read from the output (not from the memory)
+        reloaded = self.proj.getProtocol(protRMSDAll.getObjId())
+        self.assertIn('2.3266', ' '.join(reloaded._summary()))
+        # every pair has its own result file
+        for index in range(3):
+            self.assertTrue(os.path.exists(
+                protRMSDAll._getExtraPath('rmsd_pair_%04d.json' % index)))
+        # the per-residue RMSD is saved in the output atomic structures
+        for atomStruct in outSet:
+            with open(atomStruct.getFileName()) as cif:
+                self.assertIn(ProtRMSDAtomStructs._ATTRNAME, cif.read())
+
+    def testValidateNeedsTwoStructures(self):
+        inputASs = self._importStructurePDBSet()
+        args = {'inputStructureSet': inputASs}
+        prot = self.newProtocol(ProtRMSDAtomStructs, **args)
+        self.assertEqual(prot._validate(), [])
+        # a set with a single structure
+        from pwem.objects import SetOfAtomStructs
+        small = SetOfAtomStructs.create(self.getOutputPath())
+        small.append(inputASs.getFirstItem().clone())
+        prot2 = self.newProtocol(ProtRMSDAtomStructs,
+                                 inputStructureSet=small)
+        self.assertTrue(prot2._validate(), "a single structure is not enough")
