@@ -24,55 +24,62 @@
 # *  e-mail address 'scipion@cnb.csic.es'
 # *
 # **************************************************************************
+import json
+import os
+import re
 import sys
-from pwem.protocols import EMProtocol
+
+from pwem.convert.atom_struct import AtomicStructHandler, fromCIFTommCIF
 from pwem.objects import AtomStruct
+from pwem.protocols import EMProtocol
 from pwem.viewers import Chimera
 from pyworkflow.protocol.params import (EnumParam,
                                         IntParam,
                                         MultiPointerParam,
                                         PointerParam,
                                         StringParam)
-from pwem.convert.atom_struct import AtomicStructHandler, fromCIFTommCIF
-import os
 
 
 class ProtAtomStrucOperate(EMProtocol):
     """Utilities for handling PDB/mmcif atomic structure files.
-Current plugin utilities: (A) extract a chain from an atom structure (pdb/cif file),
-(B) perform union of several atomic structures"""
+Current plugin utilities: (A) add (join) several atomic structures,
+(B) extract a chain, or a range of residues of a chain,
+(C) renumber the residues of a chain, (D) rename a chain,
+(E) extract all the chains, creating one atomic structure per chain"""
     operationsDict = {0: 'addChain',
                       1: 'extractChain',
                       2: 'reNumberChain',
                       3: 'reNameChain',
                       4: 'extractAllChains'}
-    operationsDictInv = {value:key for key, value in operationsDict.items()}
-    # operationsDictInv = {value:key for key, value in list(operationsDict.items())}
+    operationsDictInv = {value: key for key, value in operationsDict.items()}
     _label = 'operator'
     _program = ""
 
     def _defineParams(self, form):
         form.addSection(label='Input')
         form.addParam('pdbFileToBeRefined', PointerParam, pointerClass="AtomStruct",
-                       label='Atomic Structure 1:', allowsNull=True,
-                       important=True,
-                       help="Input the reference atomic structure.")
+                      label='Atomic Structure 1:', allowsNull=True,
+                      important=True,
+                      help="Input the reference atomic structure.")
         form.addParam('Operation', EnumParam,
-                         choices=[val for key, val in sorted(self.operationsDict.items())],
-                         label="Operation:", default=0,
-                         help="Select operation to be performed")
+                      choices=[val for key, val in sorted(self.operationsDict.items())],
+                      label="Operation:", default=0,
+                      help="Select operation to be performed")
         form.addParam('InputAtomStruct2', MultiPointerParam, pointerClass="AtomStruct",
-                       label='Atomic Structure 2:', allowsNull=True,
-                       condition="Operation == %d" % self.operationsDictInv['addChain'],
-                       important=True,
-                       help="Input the atomic structures to be added.")
+                      label='Atomic Structure 2:', allowsNull=True,
+                      condition="Operation == %d" % self.operationsDictInv['addChain'],
+                      important=True,
+                      help="Input the atomic structures to be added.")
         form.addParam('inputStructureChain', StringParam,
-                      condition="Operation == %d or Operation == %d" %
+                      condition="Operation == %d or Operation == %d or "
+                                "Operation == %d" %
                                 (self.operationsDictInv['extractChain'],
-                                self.operationsDictInv['reNameChain']),
+                                 self.operationsDictInv['reNumberChain'],
+                                 self.operationsDictInv['reNameChain']),
                       label="Chain ", allowsNull=True,
                       help="Select a particular chain of the atomic "
-                           "structure.")
+                           "structure. Use the wizard or type the chain id "
+                           "(for example A), the first model is used.")
         form.addParam('start', IntParam,
                       condition="Operation == %d" %
                                 (self.operationsDictInv['extractChain']),
@@ -84,7 +91,7 @@ Current plugin utilities: (A) extract a chain from an atom structure (pdb/cif fi
                       condition="Operation == %d" %
                                 (self.operationsDictInv['reNumberChain']),
                       label="Offset residue by", allowsNull=True,
-                      default=-1,
+                      default=0,
                       help="renumber residues by adding offset value")
         form.addParam('end', IntParam,
                       condition="Operation == %d" % self.operationsDictInv['extractChain'],
@@ -96,123 +103,106 @@ Current plugin utilities: (A) extract a chain from an atom structure (pdb/cif fi
                       condition="Operation == %d " %
                                 (self.operationsDictInv['reNameChain']),
                       label="New Chain name", allowsNull=True,
-                      default=-1,
+                      default='',
                       help="Give Chain this new name")
 
     # --------------------------- INSERT steps functions --------------------
     def _insertAllSteps(self):
-        dim = 150.
-        sampling = 1.
-
-        bildFileName = os.path.abspath(self._getExtraPath(
-            "axis_output.bild"))
-        Chimera.createCoordinateAxisFile(dim,
-                                 bildFileName=bildFileName,
-                                 sampling=sampling)
-        fnCmd = self._getExtraPath("chimera_output.cxc")
-        f = open(fnCmd, 'w')
-        f.write("open %s\n" % bildFileName)
-        f.write("cofr 0,0,0\n")  # set center of coordinates
-        f.close()
-        if self.Operation == self.operationsDictInv['addChain']:
-            listStructFileName = []
-            for aStruct in self.InputAtomStruct2:
-                listStructFileName.append(aStruct.get().getFileName())
-            self._insertFunctionStep('addChainStep',
-                                     self.pdbFileToBeRefined.get().getFileName(),
-                                     listStructFileName
-                                     )
-        elif self.Operation == self.operationsDictInv['extractChain']:
-            self._insertFunctionStep('extractChainStep',
-                                     self.pdbFileToBeRefined.get().getFileName())
-        elif self.Operation == self.operationsDictInv['extractAllChains']:
-            self._insertFunctionStep('extractAllChainsStep',
-                                     self.pdbFileToBeRefined.get().getFileName())
-        elif self.Operation == self.operationsDictInv['reNumberChain']:
-            self._insertFunctionStep('reNumberChainStep',
-                                     self.pdbFileToBeRefined.get().getFileName())
-        elif self.Operation == self.operationsDictInv['reNameChain']:
-            self._insertFunctionStep('reNameChainStep',
-                                     self.pdbFileToBeRefined.get().getFileName()
-                                     )
+        operation = self.operationsDict.get(self.Operation.get())
+        structFileName = self.pdbFileToBeRefined.get().getFileName()
+        if operation == 'addChain':
+            listStructFileName = [aStruct.get().getFileName()
+                                  for aStruct in self.InputAtomStruct2]
+            self._insertFunctionStep('addChainStep', structFileName,
+                                     listStructFileName)
+        elif operation in ('extractChain', 'extractAllChains',
+                           'reNumberChain', 'reNameChain'):
+            self._insertFunctionStep(operation + 'Step', structFileName)
         else:
-            raise Exception("ERROR: Invalid operation *%s* I quit" % self.Operation)
+            raise Exception("ERROR: Invalid operation *%s* I quit" %
+                            self.Operation.get())
+
+    # --------------------------- STEPS functions ---------------------------
+    @staticmethod
+    def parseChain(text):
+        """Return {'model': int, 'chain': str} from the value of
+        inputStructureChain. It can be the json string produced by the
+        wizard, {"model": 0, "chain": "A", "residues": 891}, or just the id
+        of a chain of the first model, for example: A"""
+        text = (text or '').strip()
+        if not text:
+            raise ValueError("No chain has been selected.")
+        try:
+            value = json.loads(text)
+        except ValueError:
+            value = None
+        if isinstance(value, dict) and 'chain' in value:
+            return {'model': int(value.get('model', 0)),
+                    'chain': str(value['chain'])}
+        return {'model': 0, 'chain': text}
+
+    def getChain(self):
+        return self.parseChain(self.inputStructureChain.get())
 
     def reNumberChainStep(self, structFileName):
-        import json
         outFileName = self._getExtraPath("atomStruct_reNumberedChain.cif")
         aStruct1 = AtomicStructHandler(structFileName)
-        chainIdDict = json.loads(self.inputStructureChain.get())
-        aStruct1.renumberChain(chainID=chainIdDict['chain'],
-                              offset=self.offset.get(),
-                              modelID=chainIdDict['model'],
-                              filename=outFileName)
-        #aStruct1.write(outFileName)
+        chain = self.getChain()
+        aStruct1.renumberChain(chainID=chain['chain'],
+                               offset=self.offset.get(),
+                               modelID=chain['model'],
+                               filename=outFileName)
         self.createOutputStep(outFileName)
 
     def reNameChainStep(self, structFileName):
-        import json
         outFileName = self._getExtraPath("atomStruct_reNamedChain.cif")
         aStruct1 = AtomicStructHandler(structFileName)
-        chainIdDict = json.loads(self.inputStructureChain.get())
-        aStruct1.renameChain(chainID=chainIdDict['chain'],
-                              newChainName=self.chainName.get(),
-                              modelID=chainIdDict['model'],
-                              filename=outFileName)
-        #aStruct1.write(outFileName)
+        chain = self.getChain()
+        aStruct1.renameChain(chainID=chain['chain'],
+                             newChainName=self.chainName.get(),
+                             modelID=chain['model'],
+                             filename=outFileName)
         self.createOutputStep(outFileName)
 
     def addChainStep(self, structFileName, listStructFileName):
-
         outFileName = self._getExtraPath("atomStruct_addChain.cif")
         aStruct1 = AtomicStructHandler(structFileName)
-        print("Adding to Atomic Struct {}".format(structFileName))
+        self.info("Adding to Atomic Struct {}".format(structFileName))
         for fileName in listStructFileName:
-            print("AddingStruct {}".format(fileName))
-            sys.stdout.flush()
+            self.info("AddingStruct {}".format(fileName))
             aStruct1.addStruct(fileName, outFileName)
-        #aStruct1.write(outFileName)
         self.createOutputStep(outFileName, twoRelations=True)
 
     def extractChainStep(self, structFileName):
-
-        import json
         outFileName = self._getExtraPath("atomStruct_extractChain.cif")
         aStruct1 = AtomicStructHandler(structFileName)
-        chainIdDict = json.loads(self.inputStructureChain.get())
+        chain = self.getChain()
         end = self.end.get()
         if end == -1:
             end = sys.maxsize
 
-        aStruct1.extractChain(chainID=chainIdDict['chain'],
+        aStruct1.extractChain(chainID=chain['chain'],
                               start=self.start.get(),
                               end=end,
-                              modelID=chainIdDict['model'],
+                              modelID=chain['model'],
                               filename=outFileName)
         self.createOutputStep(outFileName)
 
     def extractAllChainsStep(self, structFileName):
-        import json
         outFileName = self._getExtraPath("atomStruct_extractChain_%s.cif")
         aStruct1 = AtomicStructHandler(structFileName)
         listOfChains, _ = aStruct1.getModelsChains()
         for model, chainDic in listOfChains.items():
-            for chainID, lenResidues in chainDic.items():
-                chainIdDict = json.loads('{"model": %d, "chain": "%s", "residues": %d}' % (model, str(chainID), lenResidues))
-                chainIDStr=chainIdDict['chain']
-                aStruct1.extractChain(modelID=chainIdDict['model'], chainID=chainIDStr,
+            for chainID in chainDic:
+                chainIDStr = str(chainID)
+                aStruct1.extractChain(modelID=model, chainID=chainIDStr,
                                       start=-1, end=sys.maxsize,
-                                      filename=outFileName%chainIDStr)
-                self.createOutputStep(outFileName%chainIDStr,suffix=chainIDStr)
+                                      filename=outFileName % chainIDStr)
+                self.createOutputStep(outFileName % chainIDStr,
+                                      suffix=chainIDStr)
 
     def createOutputStep(self, outFileName, twoRelations=False, suffix=''):
         outFileName = os.path.abspath(outFileName)
-        fnCmd = self._getExtraPath("chimera_output.cxc")
-        f = open(fnCmd, 'a+')
-        f.write("open %s\n" % outFileName)
-        f.write("view\n")
-        f.close()
-
         pdb = AtomStruct()
         pdb.setFileName(outFileName)
         # MM: to get appropriate cif files to be visualize with Chimera
@@ -220,23 +210,74 @@ Current plugin utilities: (A) extract a chain from an atom structure (pdb/cif fi
         log = self._log
         fromCIFTommCIF(outFileName, outFileName, log)
 
-        if suffix=="":
+        if suffix == "":
             self._defineOutputs(outputPdb=pdb)
         else:
-            outputDict = {'outputPdb_chain%s'%suffix: pdb}
-            self._defineOutputs(**outputDict)
+            # the name of an attribute can not have strange characters
+            name = 'outputPdb_chain%s' % re.sub(r'\W', '_', suffix)
+            self._defineOutputs(**{name: pdb})
         self._defineSourceRelation(self.pdbFileToBeRefined, pdb)
         if twoRelations:
-            self._defineSourceRelation(self.InputAtomStruct2, pdb)
+            for aStruct in self.InputAtomStruct2:
+                self._defineSourceRelation(aStruct, pdb)
+        self._writeChimeraScript()
 
     # --------------------------- UTILS functions ------------------
+    def _writeChimeraScript(self):
+        """Chimera script to see the outputs. It is written from scratch
+        each time, so it is right even if a step is repeated."""
+        bildFileName = os.path.abspath(self._getExtraPath("axis_output.bild"))
+        Chimera.createCoordinateAxisFile(150.,
+                                         bildFileName=bildFileName,
+                                         sampling=1.)
+        with open(self._getExtraPath("chimera_output.cxc"), 'w') as f:
+            f.write("open %s\n" % bildFileName)
+            f.write("cofr 0,0,0\n")  # set center of coordinates
+            for _, output in self.iterOutputAttributes(AtomStruct):
+                f.write("open %s\n" % os.path.abspath(output.getFileName()))
+            f.write("view\n")
 
     def _validate(self):
         errors = []
+        pdb = self.pdbFileToBeRefined.get()
+        if pdb is None:
+            return ["An input atomic structure is required."]
+        operation = self.operationsDict.get(self.Operation.get())
+
+        if operation == 'addChain':
+            if not [p for p in self.InputAtomStruct2 if p.get() is not None]:
+                errors.append("Select at least one atomic structure to add.")
+        elif operation in ('extractChain', 'reNumberChain', 'reNameChain'):
+            try:
+                chain = self.getChain()
+            except ValueError as e:
+                errors.append(str(e))
+                chain = None
+            fileName = pdb.getFileName()
+            if chain is not None and fileName and os.path.exists(fileName):
+                chains, _ = AtomicStructHandler(fileName).getModelsChains()
+                available = [str(c) for c in chains.get(chain['model'], {})]
+                if chain['chain'] not in available:
+                    errors.append("Chain %s of model %d not found. Available "
+                                  "chains: %s" % (chain['chain'],
+                                                  chain['model'],
+                                                  ", ".join(available)))
+            if operation == 'extractChain':
+                start, end = self.start.get(), self.end.get()
+                if (start is not None and end is not None and
+                        end != -1 and start > end):
+                    errors.append("Start residue (%d) is larger than the end "
+                                  "residue (%d)." % (start, end))
+            if operation == 'reNameChain':
+                if not (self.chainName.get() or '').strip():
+                    errors.append("Give the new name of the chain.")
         return errors
 
     def _summary(self):
         summary = []
+        operation = self.operationsDict.get(self.Operation.get())
+        if operation is not None:
+            summary.append("Operation: %s" % operation)
         return summary
 
     def _citations(self):
