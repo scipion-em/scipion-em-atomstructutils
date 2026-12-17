@@ -31,3 +31,4 @@ from .test_protocol_atomStructs_rmsd import TestRMSD
 from .test_protocol_apply_sym import TestApplySymmetry
 from .test_protocol_average_subunits_synthetic import (
     TestAverageVolumeMath, TestAverageSubUnitSynthetic)
+from .test_viewers import TestViewers

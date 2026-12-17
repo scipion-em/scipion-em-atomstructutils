@@ -23,3 +23,5 @@ v3.0.5, 17/12/2026:
     rmsd: results of each pair are saved in files (rmsd_pair_*.json) instead of class variables, so the protocol works with MPI and after a restart; exit() replaced by exceptions; exact matching of the converted files; summary read from the output; validation (at least two structures with different names); label is now 'RMSD atomic structures'
     apply_sym: validate the input (null structure, order, helical parameters), add summary and methods
     operate: the chain can be typed (A) as well as selected with the wizard; the chain field is now shown for reNumberChain; validation (missing chain, start > end, empty new name, no structures to add); chimera script rewritten from the outputs (no duplicates); default offset 0 and chain name '' (was -1); new offline tests
+    convert_sym: distinct labels for the origin and target symmetry, one list of choices, validation, summary, citation
+    viewers: a single viewer for convert_sym and apply_sym (there were two classes with the same name, one hid the other); Chimera is started with ChimeraView; viewer tests

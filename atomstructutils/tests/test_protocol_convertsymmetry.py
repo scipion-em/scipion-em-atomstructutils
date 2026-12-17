@@ -135,3 +135,29 @@ class TestConvertSymmetry(TestImportBase):
         self.compare(pdb, SYM_I2n3r)
         self.compare(pdb, SYM_I2n5)
         self.compare(pdb, SYM_I222r)
+    def testForm(self):
+        """the two enum parameters must be distinguishable and offer the
+        eight icosahedral conventions"""
+        definition = ProtAtomStrucConvertSymmetry().getDefinition()
+        origin = definition.getParam('originSymmetryGroup')
+        target = definition.getParam('targetSymmetryGroup')
+        self.assertNotEqual(origin.label.get(), target.label.get())
+        self.assertEqual(list(origin.choices), list(target.choices))
+        self.assertEqual(len(origin.choices), 8)
+        self.assertEqual(origin.choices[0], 'I1 (I222)')
+        self.assertEqual(origin.choices[1], 'I2 (I222r)')
+        # same defaults as in previous versions: I2 -> I1
+        self.assertEqual(int(origin.default.get()), SYM_I222r - SYM_I222)
+        self.assertEqual(int(target.default.get()), 0)
+
+    def testValidateAndSummary(self):
+        prot = self.newProtocol(ProtAtomStrucConvertSymmetry)
+        self.assertTrue(prot._validate(), "null input not detected")
+        pdb = self._importStructurePDB(self.createPDBFile())
+        prot = self.newProtocol(ProtAtomStrucConvertSymmetry,
+                                pdbFileToBeRefined=pdb,
+                                originSymmetryGroup=1,
+                                targetSymmetryGroup=2)
+        self.assertEqual(prot._validate(), [])
+        self.assertIn('I2 (I222r) to I3 (In25)', ' '.join(prot._summary()))
+        self.assertEqual(prot._citations(), ['Cock2009'])

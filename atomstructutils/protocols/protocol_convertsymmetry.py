@@ -24,99 +24,63 @@
 # *  e-mail address 'scipion@cnb.csic.es'
 # *
 # **************************************************************************
-from pwem.protocols import EMProtocol
-
-from pwem.objects import AtomStruct
-from pwem.convert.symmetry import  Icosahedron
-from pyworkflow.protocol.params import (EnumParam,
-                                        IntParam,
-                                        MultiPointerParam,
-                                        PointerParam,
-                                        StringParam,
-                                        LEVEL_ADVANCED)
-
+import numpy as np
 
 from pwem.constants import (SYM_I222, SYM_I222r, SYM_In25, SYM_In25r,
-                                     SYM_I2n3, SYM_I2n3r, SYM_I2n5, SYM_I2n5r,
-                                     SCIPION_SYM_NAME)
-import numpy as np
+                            SYM_I2n3, SYM_I2n3r, SYM_I2n5, SYM_I2n5r,
+                            SCIPION_SYM_NAME)
 from pwem.convert.atom_struct import AtomicStructHandler, fromCIFTommCIF
+from pwem.convert.symmetry import Icosahedron
+from pwem.objects import AtomStruct
+from pwem.protocols import EMProtocol
+from pyworkflow.protocol.params import EnumParam, PointerParam
 
-LOCAL_SYM_NAME = {}
-LOCAL_SYM_NAME[SYM_I222] = 'I1'
-LOCAL_SYM_NAME[SYM_I222r] = 'I2'
-LOCAL_SYM_NAME[SYM_In25] = 'I3'
-LOCAL_SYM_NAME[SYM_In25r] = 'I4'
-LOCAL_SYM_NAME[SYM_I2n3] = 'I5'
-LOCAL_SYM_NAME[SYM_I2n3r] = 'I6'
-LOCAL_SYM_NAME[SYM_I2n5] = 'I7'
-LOCAL_SYM_NAME[SYM_I2n5r] = 'I8'
+# icosahedral symmetries, in the order of the form
+ICOSAHEDRAL_SYMMETRIES = [SYM_I222, SYM_I222r, SYM_In25, SYM_In25r,
+                          SYM_I2n3, SYM_I2n3r, SYM_I2n5, SYM_I2n5r]
+LOCAL_SYM_NAME = {SYM_I222: 'I1', SYM_I222r: 'I2', SYM_In25: 'I3',
+                  SYM_In25r: 'I4', SYM_I2n3: 'I5', SYM_I2n3r: 'I6',
+                  SYM_I2n5: 'I7', SYM_I2n5r: 'I8'}
+# text of the choices: I1 (I222), I2 (I222r)...
+SYMMETRY_CHOICES = ["%s (%s)" % (LOCAL_SYM_NAME[sym], SCIPION_SYM_NAME[sym])
+                    for sym in ICOSAHEDRAL_SYMMETRIES]
+SYMMETRY_HELP = ("See https://github.com/I2PC/xmipp-portal/wiki/Symmetry "
+                 "for a description of the symmetry groups.")
+
 
 class ProtAtomStrucConvertSymmetry(EMProtocol):
+    """Rotate an atomic structure that follows one icosahedral symmetry
+    convention to another icosahedral convention (a change of the
+    system of coordinates)."""
     _label = 'convert_sym'
     _program = ""
+    _possibleOutputs = {'rotatedAtomStruct': AtomStruct}
 
     def _defineParams(self, form):
         form.addSection(label='Input')
         form.addParam('pdbFileToBeRefined', PointerParam, pointerClass="AtomStruct",
-                       label='Atomic Structure:', allowsNull=True,
-                       important=True,
-                       help="Input the atomic structure to be modified.")
+                      label='Atomic Structure:', allowsNull=True,
+                      important=True,
+                      help="Input the atomic structure to be modified.")
 
         form.addParam('originSymmetryGroup', EnumParam,
-                       choices=[LOCAL_SYM_NAME[SYM_I222] +
-                                " (" + SCIPION_SYM_NAME[SYM_I222] + ")",
-                                LOCAL_SYM_NAME[SYM_I222r] +
-                                " (" + SCIPION_SYM_NAME[SYM_I222r] + ")",
-                                LOCAL_SYM_NAME[SYM_In25] +
-                                " (" + SCIPION_SYM_NAME[SYM_In25] + ")",
-                                LOCAL_SYM_NAME[SYM_In25r] +
-                                " (" + SCIPION_SYM_NAME[SYM_In25r] + ")",
-                                LOCAL_SYM_NAME[SYM_I2n3] +
-                                " (" + SCIPION_SYM_NAME[SYM_I2n3] + ")",
-                                LOCAL_SYM_NAME[SYM_I2n3r] +
-                                " (" + SCIPION_SYM_NAME[SYM_I2n3r] + ")",
-                                LOCAL_SYM_NAME[SYM_I2n5] +
-                                " (" + SCIPION_SYM_NAME[SYM_I2n5] + ")",
-                                LOCAL_SYM_NAME[SYM_I2n5r] +
-                                " (" + SCIPION_SYM_NAME[SYM_I2n5r] + ")"
-                                ],
-                       default=SYM_I222r - SYM_I222,
-                       label="Symmetry",
-                       help="Select the current symmetry of your atomic structure./n"
-                            "See https://github.com/I2PC/xmipp-portal/wiki/Symmetry"
-                            "Symmetry for a description of the symmetry groups "
-                       )
+                      choices=SYMMETRY_CHOICES,
+                      default=ICOSAHEDRAL_SYMMETRIES.index(SYM_I222r),
+                      label="Origin symmetry",
+                      help="Select the current symmetry of your atomic "
+                           "structure.\n" + SYMMETRY_HELP)
 
         form.addParam('targetSymmetryGroup', EnumParam,
-                  choices=[LOCAL_SYM_NAME[SYM_I222] +
-                           " (" + SCIPION_SYM_NAME[SYM_I222] + ")",
-                           LOCAL_SYM_NAME[SYM_I222r] +
-                           " (" + SCIPION_SYM_NAME[SYM_I222r] + ")",
-                           LOCAL_SYM_NAME[SYM_In25] +
-                           " (" + SCIPION_SYM_NAME[SYM_In25] + ")",
-                           LOCAL_SYM_NAME[SYM_In25r] +
-                           " (" + SCIPION_SYM_NAME[SYM_In25r] + ")",
-                           LOCAL_SYM_NAME[SYM_I2n3] +
-                           " (" + SCIPION_SYM_NAME[SYM_I2n3] + ")",
-                           LOCAL_SYM_NAME[SYM_I2n3r] +
-                           " (" + SCIPION_SYM_NAME[SYM_I2n3r] + ")",
-                           LOCAL_SYM_NAME[SYM_I2n5] +
-                           " (" + SCIPION_SYM_NAME[SYM_I2n5] + ")",
-                           LOCAL_SYM_NAME[SYM_I2n5r] +
-                           " (" + SCIPION_SYM_NAME[SYM_I2n5r] + ")"
-                           ],
-                  default=SYM_I222 - SYM_I222,
-                  label="Symmetry",
-                  help="Select the desired symmetry of your atomic structure.\n"
-                       "See https://github.com/I2PC/xmipp-portal/wiki/Symmetry"
-                       "Symmetry for a description of the symmetry groups "
-                  )
+                      choices=SYMMETRY_CHOICES,
+                      default=ICOSAHEDRAL_SYMMETRIES.index(SYM_I222),
+                      label="Target symmetry",
+                      help="Select the desired symmetry of your atomic "
+                           "structure.\n" + SYMMETRY_HELP)
 
     # --------------------------- INSERT steps functions --------------------
     def _insertAllSteps(self):
-        origSym = self.originSymmetryGroup.get() + SYM_I222
-        targetSym = self.targetSymmetryGroup.get() + SYM_I222
+        origSym = ICOSAHEDRAL_SYMMETRIES[self.originSymmetryGroup.get()]
+        targetSym = ICOSAHEDRAL_SYMMETRIES[self.targetSymmetryGroup.get()]
         self._insertFunctionStep('applyTransformationStep', origSym, targetSym)
 
     def applyTransformationStep(self, origSym, targetSym):
@@ -131,7 +95,7 @@ class ProtAtomStrucConvertSymmetry(EMProtocol):
 
     def getTransformationMatrix(self, origin, target):
         "compute matrix that converts between two icosahedal simmetries"
-        ico = Icosahedron(orientation = SCIPION_SYM_NAME[origin][1:])
+        ico = Icosahedron(orientation=SCIPION_SYM_NAME[origin][1:])
         matrix = ico.coordinateSystemTransform(SCIPION_SYM_NAME[origin][1:],
                                                SCIPION_SYM_NAME[target][1:])
         return np.array(matrix)
@@ -154,15 +118,22 @@ class ProtAtomStrucConvertSymmetry(EMProtocol):
         self._defineOutputs(rotatedAtomStruct=pdb)
         self._defineSourceRelation(self.pdbFileToBeRefined, pdb)
 
-    # --------------------------- UTILS functions ------------------
-
+    # --------------------------- INFO functions ------------------
     def _validate(self):
         errors = []
+        if self.pdbFileToBeRefined.get() is None:
+            errors.append("An input atomic structure is required.")
         return errors
 
     def _summary(self):
-        summary = []
+        origin = SYMMETRY_CHOICES[self.originSymmetryGroup.get()]
+        target = SYMMETRY_CHOICES[self.targetSymmetryGroup.get()]
+        summary = ["Symmetry convention changed from %s to %s." %
+                   (origin, target)]
+        if self.originSymmetryGroup.get() == self.targetSymmetryGroup.get():
+            summary.append("Origin and target are the same: the output is "
+                           "a copy of the input.")
         return summary
 
-#    def _citations(self):
-#        return ['Cock2009']
+    def _citations(self):
+        return ['Cock2009']
