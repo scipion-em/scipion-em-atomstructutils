@@ -11,7 +11,7 @@ v1.0.7, 22/07/2019:
     many small bug fixes
 v3.0.5, 17/12/2026:
     remove the dependency on maxit (it is no longer defined in pwem); the plugin is pure Python
-    new protocol apply_sym (only cyclic symmetry implemented so far)
+    new protocol apply_sym: apply cyclic, dihedral, tetrahedral, octahedral, icosahedral or helical (rise, twist) symmetry to an atomic structure
     setup.py: add license (AGPL v3), classifiers and python_requires
     setup.py: fix install_requires and package_data (the plugin logo is now packaged)
     MANIFEST.in: remove reference to the non-existent protocols.conf and include the logo

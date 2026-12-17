@@ -36,7 +36,7 @@ import pwem.convert as emconv
 import pwem.constants as emcts
 from pwem.objects import AtomStruct
 from pwem.convert.symmetry import (Cyclic, Dihedral, Tetrahedral,
-    Octahedral, Icosahedron)
+    Octahedral, Icosahedron, Helical)
 from pyworkflow.protocol.params import (EnumParam,
                                         IntParam,
                                         FloatParam,
@@ -48,7 +48,7 @@ from pyworkflow.protocol.params import (EnumParam,
 from pwem.constants import (SYM_CYCLIC, SYM_DIHEDRAL_X, SYM_DIHEDRAL_Y,
                             SYM_TETRAHEDRAL, SYM_TETRAHEDRAL_Z3,
                             SYM_TETRAHEDRAL_Z3R, SYM_OCTAHEDRAL,
-                            SYM_I222, SYM_I222r, SYM_In25, SYM_In25r,
+                            SYM_HELICAL, SYM_I222, SYM_I222r, SYM_In25, SYM_In25r,
                             SYM_I2n3, SYM_I2n3r, SYM_I2n5, SYM_I2n5r,
                             SCIPION_SYM_NAME)
 import numpy as np
@@ -57,18 +57,19 @@ from pwem.convert.atom_struct import AtomicStructHandler, fromCIFTommCIF
 
 # Symmetry groups offered in the form. The position in this list is the
 # value stored in the EnumParam; the list gives the pwem constant.
-# Helical symmetry is not offered: it needs extra parameters (rise, twist).
 SUPPORTED_SYMMETRIES = [SYM_CYCLIC, SYM_DIHEDRAL_X, SYM_DIHEDRAL_Y,
                         SYM_TETRAHEDRAL, SYM_TETRAHEDRAL_Z3,
                         SYM_TETRAHEDRAL_Z3R, SYM_OCTAHEDRAL,
                         SYM_I222, SYM_I222r, SYM_In25, SYM_In25r,
-                        SYM_I2n3, SYM_I2n3r, SYM_I2n5, SYM_I2n5r]
+                        SYM_I2n3, SYM_I2n3r, SYM_I2n5, SYM_I2n5r,
+                        SYM_HELICAL]
 SCIPION_SYM_NAME_LIST = [SCIPION_SYM_NAME[sym] for sym in SUPPORTED_SYMMETRIES]
 # symmetries that need an order n
 ORDER_SYMMETRIES = (SYM_CYCLIC, SYM_DIHEDRAL_X, SYM_DIHEDRAL_Y)
 # enum indexes of the symmetries that need an order n
 ORDER_ENUM_INDEXES = [SUPPORTED_SYMMETRIES.index(sym)
                       for sym in ORDER_SYMMETRIES]
+HELICAL_ENUM_INDEX = SUPPORTED_SYMMETRIES.index(SYM_HELICAL)
 
 
 class ProtAtomStructApplySymmetry(EMProtocol):
@@ -100,6 +101,26 @@ class ProtAtomStructApplySymmetry(EMProtocol):
                       label='Symmetry Order',
                       help='Order of cyclic/dihedral symmetry.')
 
+        form.addParam('helicalRise', FloatParam, default=0.,
+                      condition='symmetryGroup==%d' % HELICAL_ENUM_INDEX,
+                      label='Helical rise (A)',
+                      help='Rise per subunit along the helical axis (z), '
+                           'in Angstroms.')
+
+        form.addParam('helicalAngle', FloatParam, default=0.,
+                      condition='symmetryGroup==%d' % HELICAL_ENUM_INDEX,
+                      label='Helical twist (deg)',
+                      help='Rotation per subunit around the helical axis '
+                           '(z), in degrees.')
+
+        form.addParam('helicalRepeats', IntParam, default=1,
+                      condition='symmetryGroup==%d' % HELICAL_ENUM_INDEX,
+                      label='Helical repeats',
+                      help='Number of repeats generated on each side of the '
+                           'input structure. 2*n+1 copies are created: the '
+                           'input structure plus n copies in each direction '
+                           'along the helical axis.')
+
     # --------------------------- INSERT steps functions --------------------
     def _insertAllSteps(self):
         sym = self.symmetryGroup.get()
@@ -123,6 +144,13 @@ class ProtAtomStructApplySymmetry(EMProtocol):
         """
         symConstant = SUPPORTED_SYMMETRIES[sym]
         self.info("Selected symmetry: %s" % SCIPION_SYM_NAME[symConstant])
+        if symConstant == SYM_HELICAL:
+            return emconv.getSymmetryMatrices(
+                sym=symConstant,
+                n=self.helicalRepeats.get(),
+                rise=self.helicalRise.get(),
+                angle=self.helicalAngle.get(),
+                axis=(0, 0, 1))
         if symConstant in ORDER_SYMMETRIES:
             order = self.symmetryOrder.get()
         else:
@@ -162,7 +190,7 @@ class ProtAtomStructApplySymmetry(EMProtocol):
         # Transform the output cif file in mmcif
         log = self._log
         fromCIFTommCIF(pdb.getFileName(), pdb.getFileName(), log)
-        self._defineOutputs(rotatedAtomStruct=pdb)
+        self._defineOutputs(symmetrizedAtomStruct=pdb)
         self._defineSourceRelation(self.pdbFileToBeRefined, pdb)
 
     # --------------------------- UTILS functions ------------------

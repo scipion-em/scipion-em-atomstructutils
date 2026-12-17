@@ -15,8 +15,9 @@ Current plugin protocols:
   * *extractAllChains*: extract every chain into a separate atomic structure.
 
 * **convert_sym**: takes an atomic structure in any icosahedral symmetry and rotates it to another.
-* **apply_sym**: applies a symmetry to an atomic structure and creates a new structure with the
-  symmetry-related copies (work in progress, only cyclic symmetry is currently implemented).
+* **apply_sym**: applies a symmetry (cyclic, dihedral, tetrahedral, octahedral, icosahedral or
+  helical) to an atomic structure and creates a new structure with the symmetry-related copies.
+  The symmetry axes must go through the origin of coordinates.
 * **average_sub_unit**: averages the density of the subunits of a volume that are related by
   the given atomic structures (for example hexons in a unit cell).
 * **RMSD validate map**: computes the RMSD between all pairs of atomic structures in a set,
