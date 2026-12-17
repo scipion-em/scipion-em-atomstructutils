@@ -9,3 +9,11 @@ v1.0.7, 22/07/2019:
     update menus in scipion
     new protocol that takes an atomStruct in any icosahedric symmetry and rotates it to another
     many small bug fixes
+v3.0.5, 17/12/2026:
+    remove the dependency on maxit (it is no longer defined in pwem); the plugin is pure Python
+    new protocol apply_sym (only cyclic symmetry implemented so far)
+    setup.py: add license (AGPL v3), classifiers and python_requires
+    setup.py: fix install_requires and package_data (the plugin logo is now packaged)
+    MANIFEST.in: remove reference to the non-existent protocols.conf and include the logo
+    requirements.txt: add biopython and numpy
+    README: update plugin name, install instructions and list of protocols

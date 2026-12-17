@@ -32,20 +32,13 @@ manipulation of atomic struct objects
 
 import pwem
 from .bibtex import _bibtexStr
-from pwem.constants import MAXIT
 
-__version__ = "3.0.4"
+__version__ = "3.0.5"
 _references = ['Cock2009']
 _logo = 'tool.png'
 
 
 class Plugin(pwem.Plugin):
-
-    @classmethod
-    def defineBinaries(cls, env):
-        pwem.Plugin.defineBinaries(env)
-        env.getTarget(MAXIT).setDefault(True)
-
-
-
+    """ Pure Python plugin: it does not define any binary. """
+    pass
 

@@ -1,9 +1,8 @@
 include *.txt
-# Include the README
- include *.rst
+include *.rst
 
 # Include the license file
- include LICENSE
+include LICENSE
 
-# Include conf file
- include atomstructutils/protocols.conf
+# Include the plugin logo
+include atomstructutils/tool.png

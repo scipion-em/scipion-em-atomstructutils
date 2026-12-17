@@ -1,0 +1,176 @@
+# **************************************************************************
+# *
+# * Authors:     Roberto Marabini (roberto@cnb.csic.es)
+# *
+# * Unidad de  Bioinformatica of Centro Nacional de Biotecnologia , CSIC
+# *
+# * This program is free software; you can redistribute it and/or modify
+# * it under the terms of the GNU General Public License as published by
+# * the Free Software Foundation; either version 2 of the License, or
+# * (at your option) any later version.
+# *
+# * This program is distributed in the hope that it will be useful,
+# * but WITHOUT ANY WARRANTY; without even the implied warranty of
+# * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# * GNU General Public License for more details.
+# *
+# * You should have received a copy of the GNU General Public License
+# * along with this program; if not, write to the Free Software
+# * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA
+# * 02111-1307  USA
+# *
+# *  All comments concerning this program package may be sent to the
+# *  e-mail address 'scipion@cnb.csic.es'
+# *
+# **************************************************************************
+from pwem.protocols import EMProtocol
+
+# create form
+#  Input: (a) Atomic Structure or (b) coordenates single atom
+#  Optional input volume to display as backgound
+#  Parameters: Symmetry group of the atomic structure
+# may be local symmetry or helical symmetry or 2 helical symmetry
+# output symmetriced atomic structure
+# viewer with symmetriced atomic structure and volume
+import pwem.convert as emconv
+import pwem.constants as emcts
+from pwem.objects import AtomStruct
+from pwem.convert.symmetry import (Cyclic, Dihedral, Tetrahedral,
+    Octahedral, Icosahedron)
+from pyworkflow.protocol.params import (EnumParam,
+                                        IntParam,
+                                        FloatParam,
+                                        MultiPointerParam,
+                                        PointerParam,
+                                        StringParam,
+                                        LEVEL_ADVANCED)
+
+from pwem.constants import (SYM_CYCLIC, SYM_DIHEDRAL_X, SYM_DIHEDRAL_Y,
+                            SYM_TETRAHEDRAL, SYM_TETRAHEDRAL_Z3,
+                            SYM_TETRAHEDRAL_Z3R, SYM_OCTAHEDRAL,
+                            SYM_I222, SYM_I222r, SYM_In25, SYM_In25r,
+                            SYM_I2n3, SYM_I2n3r, SYM_I2n5, SYM_I2n5r,
+                            SCIPION_SYM_NAME)
+import numpy as np
+import copy
+from pwem.convert.atom_struct import AtomicStructHandler, fromCIFTommCIF
+
+# Symmetry groups offered in the form. The position in this list is the
+# value stored in the EnumParam; the list gives the pwem constant.
+# Helical symmetry is not offered: it needs extra parameters (rise, twist).
+SUPPORTED_SYMMETRIES = [SYM_CYCLIC, SYM_DIHEDRAL_X, SYM_DIHEDRAL_Y,
+                        SYM_TETRAHEDRAL, SYM_TETRAHEDRAL_Z3,
+                        SYM_TETRAHEDRAL_Z3R, SYM_OCTAHEDRAL,
+                        SYM_I222, SYM_I222r, SYM_In25, SYM_In25r,
+                        SYM_I2n3, SYM_I2n3r, SYM_I2n5, SYM_I2n5r]
+SCIPION_SYM_NAME_LIST = [SCIPION_SYM_NAME[sym] for sym in SUPPORTED_SYMMETRIES]
+# symmetries that need an order n
+ORDER_SYMMETRIES = (SYM_CYCLIC, SYM_DIHEDRAL_X, SYM_DIHEDRAL_Y)
+# enum indexes of the symmetries that need an order n
+ORDER_ENUM_INDEXES = [SUPPORTED_SYMMETRIES.index(sym)
+                      for sym in ORDER_SYMMETRIES]
+
+
+class ProtAtomStructApplySymmetry(EMProtocol):
+    _label = 'apply_sym'
+    _program = ""
+
+    def _defineParams(self, form):
+        form.addSection(label='Input')
+        form.addParam('pdbFileToBeRefined',
+                      PointerParam,
+                      pointerClass="AtomStruct",
+                      label='Atomic Structure:',
+                      allowsNull=True,
+                      important=True,
+                      help="Input the atomic structure to be modified.")
+
+        form.addParam('symmetryGroup', EnumParam,
+                      choices=SCIPION_SYM_NAME_LIST,
+                      default=SUPPORTED_SYMMETRIES.index(SYM_CYCLIC),
+                      label="Symmetry",
+                      help="Select the symmetry to be applied to your atomic structure.\n"
+                           "See https://github.com/I2PC/xmipp-portal/wiki/Symmetry "
+                           "for a description of the symmetry groups."
+                      )
+
+        form.addParam('symmetryOrder', IntParam, default=1,
+                      condition=' or '.join('symmetryGroup==%d' % i
+                                            for i in ORDER_ENUM_INDEXES),
+                      label='Symmetry Order',
+                      help='Order of cyclic/dihedral symmetry.')
+
+    # --------------------------- INSERT steps functions --------------------
+    def _insertAllSteps(self):
+        sym = self.symmetryGroup.get()
+        self._insertFunctionStep('applyTransformationStep', sym)
+
+    def applyTransformationStep(self, sym):
+        matrices = self.getTransformationMatrices(sym)
+        atomStructFn = self.pdbFileToBeRefined.get().getFileName()
+        outAtomStructFn = self._getExtraPath('sym_atomstruct.cif')
+
+        self.rotateAtomStruct(inAtomStructFn=atomStructFn,
+                              outAtomStructFn=outAtomStructFn,
+                              matrices=matrices)
+        self.createOutputStep(outAtomStructFn)
+
+    def getTransformationMatrices(self, sym):
+        """get symmetry matrices for selected symmetry
+        :param sym: value of the symmetryGroup EnumParam (index in
+                    SUPPORTED_SYMMETRIES)
+        :return: array (N, 4, 4) with the symmetry matrices
+        """
+        symConstant = SUPPORTED_SYMMETRIES[sym]
+        self.info("Selected symmetry: %s" % SCIPION_SYM_NAME[symConstant])
+        if symConstant in ORDER_SYMMETRIES:
+            order = self.symmetryOrder.get()
+        else:
+            order = 1  # ignored by the other symmetries
+        return emconv.getSymmetryMatrices(sym=symConstant, n=order)
+
+    def rotateAtomStruct(self, inAtomStructFn, outAtomStructFn, matrices):
+        """Create a new atomic structure that contains one copy of the
+        input structure for each matrix (p' = M p, coordinates in A).
+        Chains of the copies that clash with already existing chain ids
+        are renamed. Only the first model of the input is replicated."""
+        atSHBase = AtomicStructHandler(inAtomStructFn)
+        # the output starts with the copy generated by the first matrix, so
+        # the input structure is never duplicated
+        atSHOut = AtomicStructHandler(inAtomStructFn)
+        atSHOut.transform(matrices[0])
+
+        for matrix in matrices[1:]:
+            atSH = AtomicStructHandler()
+            atSH.structure = copy.deepcopy(atSHBase.structure)
+            atSH.type = atSHBase.type
+            atSH._readDone = True
+            atSH.transform(matrix)
+            # rename chains that are already in the output
+            atSHOut._renameChainsIfNeed(atSH.structure)
+            for chain in list(atSH.structure[0]):
+                chain.detach_parent()
+                atSHOut.structure[0].add(chain)
+
+        atSHOut.write(outAtomStructFn)
+
+    def createOutputStep(self, targetAtomStructFn):
+        """ save new atomic structure"""
+        pdb = AtomStruct()
+        pdb.setFileName(targetAtomStructFn)
+        # MM: to get appropriate cif files to be visualize with Chimera
+        # Transform the output cif file in mmcif
+        log = self._log
+        fromCIFTommCIF(pdb.getFileName(), pdb.getFileName(), log)
+        self._defineOutputs(rotatedAtomStruct=pdb)
+        self._defineSourceRelation(self.pdbFileToBeRefined, pdb)
+
+    # --------------------------- UTILS functions ------------------
+
+    def _validate(self):
+        errors = []
+        return errors
+
+    def _summary(self):
+        summary = []
+        return summary

@@ -117,7 +117,7 @@ class ProtAtomStrucConvertSymmetry(EMProtocol):
     def _insertAllSteps(self):
         origSym = self.originSymmetryGroup.get() + SYM_I222
         targetSym = self.targetSymmetryGroup.get() + SYM_I222
-        self._insertFunctionStep('applyTransformationStep',origSym, targetSym)
+        self._insertFunctionStep('applyTransformationStep', origSym, targetSym)
 
     def applyTransformationStep(self, origSym, targetSym):
         matrix = self.getTransformationMatrix(origSym, targetSym)
